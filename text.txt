@@ -1,0 +1,798 @@
+```html
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Quiz Gesture Runner</title>
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="data:application/manifest+json;base64,ewogICJuYW1lIjogIlF1aXogR2VzdHVyZSBSdW5uZXIiLAogICJzaG9ydF9uYW1lIjogIlF1aXpSdW5uZXIiLAogICJzdGFydF91cmwiOiAiLiIsCiAgImRpc3BsYXkiOiAic3RhbmRhbG9uZSIsCiAgImJhY2tncm91bmRfY29sb3IiOiAiIzBmMTcyYSIsCiAgInRoZW1lX2NvbG9yIjogIiMwZjE3MmEiCn0=">
+    
+    <!-- Load Hand Tracking Library (MediaPipe) -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            --primary: #38bdf8;
+            --secondary: #818cf8;
+            --accent: #f472b6;
+            --bg: #0f172a;
+            --font-main: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: white;
+            font-family: var(--font-main);
+            overflow: hidden;
+            touch-action: none;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* --- UI Screens --- */
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            background: rgba(15, 23, 42, 0.9);
+            padding: 20px;
+            text-align: center;
+        }
+
+        .hidden { display: none !important; }
+
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 20px;
+            background: linear-gradient(to right, var(--primary), var(--secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 0 20px rgba(56, 189, 248, 0.5);
+        }
+
+        .btn {
+            background: linear-gradient(45deg, var(--primary), var(--secondary));
+            border: none;
+            color: white;
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+            transition: transform 0.2s, opacity 0.2s;
+            margin: 10px;
+        }
+
+        .btn:active { transform: scale(0.95); }
+
+        /* --- HUD --- */
+        #hud {
+            position: absolute;
+            top: 20px;
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 20px;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .hud-item {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 10px 15px;
+            border-radius: 15px;
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        #hearts { color: #f87171; font-size: 1.2rem; }
+
+        /* --- Game Canvas --- */
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            max-width: 500px; /* Portrait ratio for mobile feel */
+            max-height: 900px;
+            background: #1e293b;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* --- Quiz Overlay --- */
+        #quiz-overlay {
+            position: absolute;
+            bottom: 50px;
+            left: 5%;
+            width: 90%;
+            background: rgba(15, 23, 42, 0.95);
+            border: 2px solid var(--primary);
+            border-radius: 20px;
+            padding: 20px;
+            z-index: 15;
+            animation: slideUp 0.3s ease-out;
+        }
+
+        @keyframes slideUp {
+            from { transform: translateY(100px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        #timer-bar-container {
+            width: 100%;
+            height: 6px;
+            background: #334155;
+            border-radius: 3px;
+            margin: 10px 0;
+            overflow: hidden;
+        }
+
+        #timer-bar {
+            width: 100%;
+            height: 100%;
+            background: var(--accent);
+            transition: width 0.1s linear;
+        }
+
+        .options-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        .option-btn {
+            background: #334155;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: white;
+            padding: 12px;
+            border-radius: 10px;
+            font-size: 0.9rem;
+            text-align: left;
+            display: flex;
+            align-items: center;
+        }
+
+        .option-btn.active {
+            background: var(--primary);
+            border-color: white;
+        }
+
+        .badge {
+            background: rgba(0, 0, 0, 0.3);
+            width: 24px;
+            height: 24px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            margin-right: 8px;
+            font-weight: bold;
+            font-size: 0.7rem;
+        }
+
+        /* --- Camera Preview (Mini) --- */
+        #camera-preview {
+            position: absolute;
+            top: 80px;
+            right: 20px;
+            width: 80px;
+            height: 60px;
+            background: black;
+            border: 2px solid var(--primary);
+            border-radius: 8px;
+            transform: scaleX(-1); /* Flip camera */
+            z-index: 11;
+            object-fit: cover;
+        }
+
+        #gesture-status {
+            position: absolute;
+            top: 145px;
+            right: 20px;
+            background: var(--primary);
+            color: black;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            font-weight: bold;
+            z-index: 11;
+        }
+
+        /* --- Controls for Mobile --- */
+        #mobile-controls {
+            position: absolute;
+            bottom: 20px;
+            width: 100%;
+            display: flex;
+            justify-content: space-around;
+            padding: 0 20px;
+            pointer-events: none;
+        }
+        .ctrl-btn {
+            width: 60px;
+            height: 60px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            pointer-events: auto;
+            backdrop-filter: blur(5px);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <!-- HUD -->
+        <div id="hud">
+            <div class="hud-item" id="score-box">Skor: <span id="score-val">0</span></div>
+            <div class="hud-item" id="level-box">Lvl: <span id="level-val">Muda</span></div>
+            <div class="hud-item" id="hearts">❤️ ❤️ ❤️</div>
+        </div>
+
+        <video id="camera-preview" autoplay playsinline></video>
+        <div id="gesture-status">Hand: Off</div>
+
+        <!-- Canvas Game -->
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Quiz Overlay -->
+        <div id="quiz-overlay" class="hidden">
+            <div id="question-text">Berapa 15 + 7?</div>
+            <div id="timer-bar-container"><div id="timer-bar"></div></div>
+            <div class="options-grid">
+                <div class="option-btn" id="opt-1"><span class="badge">1</span> <span class="val">21</span></div>
+                <div class="option-btn" id="opt-2"><span class="badge">2</span> <span class="val">22</span></div>
+                <div class="option-btn" id="opt-3"><span class="badge">3</span> <span class="val">23</span></div>
+                <div class="option-btn" id="opt-4"><span class="badge">4</span> <span class="val">24</span></div>
+            </div>
+            <p style="font-size: 0.7rem; margin-top: 10px; color: #94a3b8;">Gunakan jari (1-4) ke kamera atau tekan angka 1-4</p>
+        </div>
+
+        <!-- Mobile Buttons -->
+        <div id="mobile-controls">
+            <div class="ctrl-btn" id="btn-left">⬅️</div>
+            <div class="ctrl-btn" id="btn-jump">🚀</div>
+            <div class="ctrl-btn" id="btn-right">➡️</div>
+        </div>
+
+        <!-- Start Screen -->
+        <div id="start-screen" class="screen">
+            <h1>QUIZ GESTURE RUNNER</h1>
+            <p style="margin-bottom: 20px; color: #94a3b8;">Bantu NEXO berlari sambil menjawab tantangan!</p>
+            <button class="btn" id="start-btn">MAIN SEKARANG</button>
+            <div style="margin-top: 20px; font-size: 0.9rem;">
+                <p>💻 PC: Panah Atas/Kiri/Kanan + Angka 1-4</p>
+                <p>📱 HP: Swipe / Tombol + Gesture Jari</p>
+            </div>
+        </div>
+
+        <!-- Game Over Screen -->
+        <div id="game-over-screen" class="screen hidden">
+            <h1 style="color: #f87171;">GAME OVER</h1>
+            <p>Skor Akhir Kamu:</p>
+            <div id="final-score" style="font-size: 3rem; font-weight: bold; margin: 10px 0;">0</div>
+            <button class="btn" id="restart-btn">COBA LAGI</button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * BANK SOAL (50 Soal)
+         */
+        const QUIZ_BANK = [
+            { q: "15 + 7 = ?", a: ["21", "22", "23", "24"], c: 1 },
+            { q: "Apa bahasa Inggris dari 'Kucing'?", a: ["Cat", "Dog", "Bird", "Fish"], c: 0 },
+            { q: "Siapa penemu lampu pijar?", a: ["Einstein", "Newton", "Edison", "Tesla"], c: 2 },
+            { q: "Planet terdekat dari Matahari?", a: ["Venus", "Mars", "Merkurius", "Bumi"], c: 2 },
+            { q: "8 x 7 = ?", a: ["54", "56", "58", "62"], c: 1 },
+            { q: "Ibukota Indonesia (saat ini)?", a: ["Bandung", "Surabaya", "Jakarta", "Medan"], c: 2 },
+            { q: "Warna campuran Biru dan Kuning?", a: ["Ungu", "Hijau", "Oranye", "Cokelat"], c: 1 },
+            { q: "Mamalia terbesar di bumi?", a: ["Gajah", "Paus Biru", "Hiu", "Jerapah"], c: 1 },
+            { q: "100 - 45 = ?", a: ["55", "45", "65", "50"], c: 0 },
+            { q: "Arah matahari terbenam?", a: ["Utara", "Timur", "Barat", "Selatan"], c: 2 },
+            { q: "9 x 9 = ?", a: ["72", "81", "90", "84"], c: 1 },
+            { q: "Bahasa Inggris 'Senin'?", a: ["Sunday", "Tuesday", "Monday", "Friday"], c: 2 },
+            { q: "Zat hijau daun disebut?", a: ["Oksigen", "Klorofil", "Karbon", "Akar"], c: 1 },
+            { q: "Lampu lalu lintas Merah berarti?", a: ["Jalan", "Siap", "Hati-hati", "Berhenti"], c: 3 },
+            { q: "25 / 5 = ?", a: ["4", "5", "6", "7"], c: 1 },
+            { q: "Benua terkecil di dunia?", a: ["Asia", "Eropa", "Australia", "Afrika"], c: 2 },
+            { q: "Rumus Air?", a: ["CO2", "H2O", "O2", "NaCl"], c: 1 },
+            { q: "Berapa menit dalam 1 jam?", a: ["30", "60", "100", "120"], c: 1 },
+            { q: "Hewan yang hidup di dua alam?", a: ["Reptil", "Amfibi", "Mamalia", "Unggas"], c: 1 },
+            { q: "12 + 13 = ?", a: ["24", "25", "26", "27"], c: 1 },
+            { q: "Lawan kata 'Panjang'?", a: ["Kecil", "Pendek", "Lama", "Luas"], c: 1 },
+            { q: "Pancasila ke-3?", a: ["Persatuan", "Keadilan", "Ketuhanan", "Kemanusiaan"], c: 0 },
+            { q: "7 x 6 = ?", a: ["42", "40", "44", "46"], c: 0 },
+            { q: "Alat pernapasan ikan?", a: ["Paru-paru", "Insang", "Kulit", "Trakea"], c: 1 },
+            { q: "Berapa sisi pada Segitiga?", a: ["2", "3", "4", "5"], c: 1 },
+            { q: "Suhu air mendidih (C)?", a: ["50", "80", "100", "120"], c: 2 },
+            { q: "Bulan ke-10 adalah?", a: ["September", "Oktober", "November", "Desember"], c: 1 },
+            { q: "3 x 3 x 3 = ?", a: ["9", "18", "27", "81"], c: 2 },
+            { q: "Presiden RI pertama?", a: ["Soeharto", "BJ Habibie", "Soekarno", "Gus Dur"], c: 2 },
+            { q: "Hewan tercepat di darat?", a: ["Singa", "Cheetah", "Kuda", "Kelinci"], c: 1 },
+            { q: "150 + 150 = ?", a: ["200", "300", "400", "250"], c: 1 },
+            { q: "Bahasa Inggris 'Orange'?", a: ["Apel", "Jeruk", "Pisang", "Anggur"], c: 1 },
+            { q: "Ibukota Jawa Barat?", a: ["Bogor", "Bekasi", "Bandung", "Depok"], c: 2 },
+            { q: "Gunung tertinggi di dunia?", a: ["Merapi", "Everest", "Fuji", "Bromo"], c: 1 },
+            { q: "64 / 8 = ?", a: ["6", "7", "8", "9"], c: 2 },
+            { q: "Mata uang Indonesia?", a: ["Ringgit", "Dollar", "Rupiah", "Yen"], c: 2 },
+            { q: "Warna bendera Indonesia?", a: ["Putih Merah", "Merah Putih", "Biru Putih", "Merah Kuning"], c: 1 },
+            { q: "4 x 12 = ?", a: ["44", "46", "48", "50"], c: 2 },
+            { q: "Organ tubuh untuk memompa darah?", a: ["Paru", "Hati", "Jantung", "Ginjal"], c: 2 },
+            { q: "Berapa hari dalam seminggu?", a: ["5", "6", "7", "8"], c: 2 },
+            { q: "Apa itu CPU?", a: ["Monitor", "Mouse", "Otak Komputer", "Keyboard"], c: 2 },
+            { q: "Lawan kata 'Besar'?", a: ["Kecil", "Sempit", "Banyak", "Luas"], c: 0 },
+            { q: "90 + 10 = ?", a: ["80", "100", "110", "900"], c: 1 },
+            { q: "Hewan pemakan tumbuhan?", a: ["Karnivora", "Herbivora", "Omnivora", "Insektivora"], c: 1 },
+            { q: "Benua tempat Indonesia berada?", a: ["Eropa", "Amerika", "Asia", "Australia"], c: 2 },
+            { q: "Alat musik petik?", a: ["Drum", "Gitar", "Suling", "Pianika"], c: 1 },
+            { q: "Indera penglihatan?", a: ["Telinga", "Hidung", "Mata", "Lidah"], c: 2 },
+            { q: "81 / 9 = ?", a: ["7", "8", "9", "10"], c: 2 },
+            { q: "Berapa kaki pada laba-laba?", a: ["4", "6", "8", "10"], c: 2 },
+            { q: "2 x 2 + 2 = ?", a: ["4", "6", "8", "10"], c: 1 }
+        ];
+
+        /**
+         * GAME ENGINE
+         */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const quizOverlay = document.getElementById('quiz-overlay');
+        const timerBar = document.getElementById('timer-bar');
+        const heartsEl = document.getElementById('hearts');
+        const scoreValEl = document.getElementById('score-val');
+        const levelValEl = document.getElementById('level-val');
+        const videoElement = document.getElementById('camera-preview');
+        const gestureStatusEl = document.getElementById('gesture-status');
+
+        let width, height;
+        let gameActive = false;
+        let score = 0;
+        let hearts = 3;
+        let speed = 5;
+        let laneCount = 3;
+        let currentLane = 1; // 0: Left, 1: Center, 2: Right
+        let isJumping = false;
+        let jumpY = 0;
+        let jumpTime = 0;
+        
+        let obstacles = [];
+        let nextObstacleTick = 0;
+        let quizActive = false;
+        let currentQuiz = null;
+        let quizTimer = 0;
+        let lastQuizScore = 0;
+
+        // Player NEXO properties
+        const nexo = {
+            width: 40,
+            height: 60,
+            color: '#38bdf8',
+            pulse: 0
+        };
+
+        // Resizing
+        function resize() {
+            width = canvas.width = canvas.parentElement.clientWidth;
+            height = canvas.height = canvas.parentElement.clientHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        /**
+         * HAND TRACKING LOGIC
+         */
+        let fingerCount = 0;
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.7,
+            minTrackingConfidence: 0.7
+        });
+
+        hands.onResults((results) => {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                // Simple finger counting logic
+                let count = 0;
+                // Finger tips indices: Thumb: 4, Index: 8, Middle: 12, Ring: 16, Pinky: 20
+                // We check if tip is higher (lower Y) than the joint below it
+                if (landmarks[8].y < landmarks[6].y) count++;   // Index
+                if (landmarks[12].y < landmarks[10].y) count++; // Middle
+                if (landmarks[16].y < landmarks[14].y) count++; // Ring
+                if (landmarks[20].y < landmarks[18].y) count++; // Pinky
+                
+                fingerCount = count;
+                gestureStatusEl.innerText = `Hand: ${fingerCount}`;
+                gestureStatusEl.style.background = "#38bdf8";
+
+                // Trigger Answer
+                if (quizActive && fingerCount > 0 && fingerCount <= 4) {
+                    checkAnswer(fingerCount - 1);
+                }
+            } else {
+                gestureStatusEl.innerText = "Hand: ?";
+                gestureStatusEl.style.background = "#475569";
+            }
+        });
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({ image: videoElement });
+            },
+            width: 160,
+            height: 120
+        });
+
+        /**
+         * GAME LOGIC
+         */
+        function spawnObstacle() {
+            const lane = Math.floor(Math.random() * 3);
+            obstacles.push({
+                lane: lane,
+                y: -50,
+                type: Math.random() > 0.8 ? 'gold' : 'normal'
+            });
+            
+            // Adjust spawn rate based on speed
+            nextObstacleTick = 60 + Math.random() * 40 - (speed * 2);
+        }
+
+        function update() {
+            if (!gameActive) return;
+
+            // Difficulty System
+            if (score < 50) {
+                levelValEl.innerText = "Mudah";
+                speed = 6;
+            } else if (score < 100) {
+                levelValEl.innerText = "Sedang";
+                speed = 8;
+            } else {
+                levelValEl.innerText = "Sulit";
+                speed = 10;
+            }
+
+            // Jump Physics
+            if (isJumping) {
+                jumpTime += 0.1;
+                jumpY = Math.sin(jumpTime * Math.PI) * 80;
+                if (jumpTime >= 1) {
+                    isJumping = false;
+                    jumpTime = 0;
+                    jumpY = 0;
+                }
+            }
+
+            // Move Obstacles
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obs = obstacles[i];
+                obs.y += speed;
+
+                // Collision Detection
+                const laneX = (width / 3) * obs.lane + (width / 6);
+                const playerX = (width / 3) * currentLane + (width / 6);
+                const playerY = height - 100 - jumpY;
+
+                if (Math.abs(obs.y - playerY) < 30 && obs.lane === currentLane) {
+                    // Kena rintangan
+                    if (!isJumping || obs.type === 'normal') {
+                        takeDamage();
+                        obstacles.splice(i, 1);
+                        continue;
+                    }
+                }
+
+                if (obs.y > height) {
+                    obstacles.splice(i, 1);
+                    score += 1;
+                    scoreValEl.innerText = score;
+                }
+            }
+
+            // Spawning
+            nextObstacleTick--;
+            if (nextObstacleTick <= 0) spawnObstacle();
+
+            // Quiz Trigger (setiap 20-30 skor baru)
+            if (!quizActive && score > lastQuizScore + 20) {
+                startQuiz();
+            }
+
+            // Quiz Timer
+            if (quizActive) {
+                quizTimer -= 16.6; // ~60fps
+                const percent = (quizTimer / 5000) * 100;
+                timerBar.style.width = percent + "%";
+                if (quizTimer <= 0) {
+                    takeDamage("Waktu Habis!");
+                    endQuiz();
+                }
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+
+            // Draw Road
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(0, 0, width, height);
+            
+            // Lane Lines
+            ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+            ctx.setLineDash([20, 20]);
+            ctx.beginPath();
+            ctx.moveTo(width / 3, 0); ctx.lineTo(width / 3, height);
+            ctx.moveTo(2 * width / 3, 0); ctx.lineTo(2 * width / 3, height);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Draw Obstacles
+            obstacles.forEach(obs => {
+                const x = (width / 3) * obs.lane + (width / 6);
+                ctx.fillStyle = obs.type === 'gold' ? '#fbbf24' : '#f87171';
+                ctx.beginPath();
+                ctx.roundRect(x - 20, obs.y - 20, 40, 40, 10);
+                ctx.fill();
+                // Glow
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = obs.type === 'gold' ? 'gold' : 'red';
+                ctx.stroke();
+                ctx.shadowBlur = 0;
+            });
+
+            // Draw Player NEXO
+            const px = (width / 3) * currentLane + (width / 6);
+            const py = height - 100 - jumpY;
+
+            // Trail Effect
+            ctx.globalAlpha = 0.3;
+            ctx.fillStyle = nexo.color;
+            ctx.beginPath();
+            ctx.moveTo(px - 15, py + 30);
+            ctx.lineTo(px + 15, py + 30);
+            ctx.lineTo(px, py + 80);
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+
+            // Character Body (Simplified CSS-like style)
+            // Head
+            ctx.fillStyle = '#e2e8f0';
+            ctx.beginPath();
+            ctx.arc(px, py - 35, 12, 0, Math.PI * 2);
+            ctx.fill();
+            // Glowing Eyes
+            ctx.fillStyle = '#00f2ff';
+            ctx.fillRect(px - 6, py - 38, 4, 2);
+            ctx.fillRect(px + 2, py - 38, 4, 2);
+
+            // Hoodie/Body
+            ctx.fillStyle = nexo.color;
+            ctx.beginPath();
+            ctx.roundRect(px - 20, py - 25, 40, 50, 10);
+            ctx.fill();
+            // Energy lines on body
+            ctx.strokeStyle = 'white';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(px - 10, py - 10); ctx.lineTo(px + 10, py - 10);
+            ctx.stroke();
+
+            // Feet
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(px - 18, py + 25, 12, 8);
+            ctx.fillRect(px + 6, py + 25, 12, 8);
+            // Glowing soles
+            ctx.fillStyle = '#a78bfa';
+            ctx.fillRect(px - 18, py + 31, 12, 2);
+            ctx.fillRect(px + 6, py + 31, 12, 2);
+
+            requestAnimationFrame(() => {
+                update();
+                draw();
+            });
+        }
+
+        function startQuiz() {
+            quizActive = true;
+            lastQuizScore = score;
+            currentQuiz = QUIZ_BANK[Math.floor(Math.random() * QUIZ_BANK.length)];
+            
+            document.getElementById('question-text').innerText = currentQuiz.q;
+            for(let i=0; i<4; i++) {
+                document.getElementById(`opt-${i+1}`).querySelector('.val').innerText = currentQuiz.a[i];
+                document.getElementById(`opt-${i+1}`).classList.remove('active');
+            }
+            
+            quizOverlay.classList.remove('hidden');
+            quizTimer = 5000;
+        }
+
+        function checkAnswer(idx) {
+            if (!quizActive) return;
+
+            if (idx === currentQuiz.c) {
+                // Benar
+                let bonus = score < 50 ? 10 : (score < 100 ? 20 : 30);
+                score += bonus;
+                scoreValEl.innerText = score;
+                showFeedback("BENAR! +" + bonus, "#4ade80");
+            } else {
+                // Salah
+                takeDamage("Salah Jawab!");
+            }
+            endQuiz();
+        }
+
+        function endQuiz() {
+            quizActive = false;
+            quizOverlay.classList.add('hidden');
+        }
+
+        function takeDamage(msg = "TABRAKAN!") {
+            hearts--;
+            updateHeartsUI();
+            showFeedback(msg, "#f87171");
+            
+            // Flash screen
+            ctx.fillStyle = "rgba(248, 113, 113, 0.3)";
+            ctx.fillRect(0,0,width,height);
+
+            if (hearts <= 0) {
+                gameOver();
+            }
+        }
+
+        function updateHeartsUI() {
+            let hStr = "";
+            for (let i = 0; i < 3; i++) {
+                hStr += i < hearts ? "❤️ " : "🖤 ";
+            }
+            heartsEl.innerText = hStr;
+        }
+
+        function showFeedback(text, color) {
+            const fb = document.createElement('div');
+            fb.style.position = 'absolute';
+            fb.style.top = '50%';
+            fb.style.left = '50%';
+            fb.style.transform = 'translate(-50%, -50%)';
+            fb.style.fontSize = '2rem';
+            fb.style.fontWeight = 'bold';
+            fb.style.color = color;
+            fb.style.zIndex = '100';
+            fb.style.pointerEvents = 'none';
+            fb.innerText = text;
+            document.getElementById('game-container').appendChild(fb);
+            
+            setTimeout(() => {
+                fb.style.transition = "all 0.5s";
+                fb.style.transform = 'translate(-50%, -150%)';
+                fb.style.opacity = '0';
+                setTimeout(() => fb.remove(), 500);
+            }, 500);
+        }
+
+        function gameOver() {
+            gameActive = false;
+            document.getElementById('final-score').innerText = score;
+            document.getElementById('game-over-screen').classList.remove('hidden');
+        }
+
+        function initGame() {
+            score = 0;
+            hearts = 3;
+            currentLane = 1;
+            obstacles = [];
+            lastQuizScore = 0;
+            updateHeartsUI();
+            scoreValEl.innerText = "0";
+            gameActive = true;
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('game-over-screen').classList.add('hidden');
+        }
+
+        /**
+         * INPUTS
+         */
+        window.addEventListener('keydown', (e) => {
+            if (!gameActive) return;
+            
+            // Movement
+            if (e.key === 'ArrowLeft') currentLane = Math.max(0, currentLane - 1);
+            if (e.key === 'ArrowRight') currentLane = Math.min(2, currentLane + 1);
+            if (e.key === 'ArrowUp' || e.key === ' ') isJumping = true;
+
+            // Quiz Answers
+            if (quizActive) {
+                if (e.key === '1') checkAnswer(0);
+                if (e.key === '2') checkAnswer(1);
+                if (e.key === '3') checkAnswer(2);
+                if (e.key === '4') checkAnswer(3);
+            }
+        });
+
+        // Mobile Controls
+        document.getElementById('btn-left').addEventListener('click', () => {
+            currentLane = Math.max(0, currentLane - 1);
+        });
+        document.getElementById('btn-right').addEventListener('click', () => {
+            currentLane = Math.min(2, currentLane + 1);
+        });
+        document.getElementById('btn-jump').addEventListener('click', () => {
+            isJumping = true;
+        });
+
+        // Start & Restart
+        document.getElementById('start-btn').addEventListener('click', () => {
+            initGame();
+            camera.start().catch(err => {
+                console.warn("Kamera tidak diizinkan atau tidak ada:", err);
+                gestureStatusEl.innerText = "No Camera";
+            });
+        });
+        document.getElementById('restart-btn').addEventListener('click', initGame);
+
+        // Start Loop
+        draw();
+
+        /**
+         * SERVICE WORKER (Inline for PWA support)
+         */
+        if ('serviceWorker' in navigator) {
+            const swCode = `
+                self.addEventListener('install', (e) => {
+                    e.waitUntil(caches.open('v1').then(c => c.addAll(['.'])));
+                });
+                self.addEventListener('fetch', (e) => {
+                    e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+                });
+            `;
+            const blob = new Blob([swCode], {type: 'application/javascript'});
+            const url = URL.createObjectURL(blob);
+            navigator.serviceWorker.register(url);
+        }
+    </script>
+</body>
+</html>
+
+```
